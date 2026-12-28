@@ -1,0 +1,102 @@
+//! The egui plugin: replaces each text of the output by a hidden copy and a callback that draws its glyphs.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use egui::emath::TSTransform;
+use egui::epaint::PaintCallback;
+use egui::{Color32, Context, FullOutput, Plugin, Rect, Shape};
+use egui_glow::{CallbackFn, glow};
+use windows::Win32::UI::WindowsAndMessaging::{FE_FONTSMOOTHINGCLEARTYPE, SPI_GETFONTSMOOTHING, SPI_GETFONTSMOOTHINGTYPE, SYSTEM_PARAMETERS_INFO_ACTION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
+
+use crate::Error;
+use crate::glyphs::Glyphs;
+use crate::gpu::{Gpu, Upload};
+
+pub fn install(ctx: &Context, gl: &glow::Context) -> Result<(), Error> {
+    if !enabled_in_windows() {
+        return Err(Error::Disabled);
+    }
+    let glyphs = Glyphs::new().map_err(|e| Error::DirectWrite(e.to_string()))?;
+    if glyphs.flat() {
+        return Err(Error::Disabled);
+    }
+    let (gamma, contrast) = glyphs.correction();
+    let gpu = Gpu::new(gl, gamma, contrast).map_err(Error::OpenGl)?;
+    ctx.add_plugin(ClearType {
+        glyphs,
+        gpu: Arc::new(gpu),
+        uploads: Arc::default(),
+        enabled: true,
+    });
+    Ok(())
+}
+
+pub fn set_enabled(ctx: &Context, enabled: bool) {
+    ctx.with_plugin(|plugin: &mut ClearType| plugin.enabled = enabled);
+    ctx.request_repaint();
+}
+
+fn enabled_in_windows() -> bool {
+    let read = |action: SYSTEM_PARAMETERS_INFO_ACTION| {
+        let mut value = 0u32;
+        // SAFETY: both actions write one 32-bit value.
+        unsafe { SystemParametersInfoW(action, 0, Some((&raw mut value).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) }.map_or(0, |()| value)
+    };
+    read(SPI_GETFONTSMOOTHING) != 0 && read(SPI_GETFONTSMOOTHINGTYPE) == FE_FONTSMOOTHINGCLEARTYPE
+}
+
+struct ClearType {
+    glyphs: Glyphs,
+    gpu: Arc<Gpu>,
+    /// Done by the first callback painted.
+    uploads: Arc<Mutex<Vec<Upload>>>,
+    enabled: bool,
+}
+
+impl Plugin for ClearType {
+    fn debug_name(&self) -> &'static str {
+        "cleartype"
+    }
+
+    fn output_hook(&mut self, ctx: &Context, output: &mut FullOutput) {
+        if !self.enabled || output.shapes.is_empty() {
+            return;
+        }
+        ctx.fonts(|fonts| self.glyphs.set_fonts(fonts.definitions()));
+        self.glyphs.start_frame(self.gpu.max_atlas);
+        let scale = output.pixels_per_point;
+        for clipped in &mut output.shapes {
+            if clipped.transform_after_tessellation == TSTransform::IDENTITY {
+                self.replace(&mut clipped.shape, clipped.clip_rect, scale);
+            }
+        }
+        self.uploads.lock().unwrap_or_else(PoisonError::into_inner).append(&mut self.glyphs.uploads);
+        if self.glyphs.wants_another_frame() {
+            ctx.request_repaint();
+        }
+    }
+}
+
+impl ClearType {
+    fn replace(&mut self, shape: &mut Shape, clip: Rect, scale: f32) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter_mut().for_each(|shape| self.replace(shape, clip, scale)),
+            Shape::Text(text) => {
+                let Some(vertices) = self.glyphs.vertices(text, clip, scale).filter(|vertices| !vertices.is_empty()) else { return };
+                let (gpu, uploads) = (self.gpu.clone(), self.uploads.clone());
+                let callback = PaintCallback {
+                    rect: text.visual_bounding_rect().expand(2.0),
+                    callback: Arc::new(CallbackFn::new(move |info, painter| {
+                        let mut uploads = uploads.lock().unwrap_or_else(PoisonError::into_inner);
+                        gpu.paint(painter.gl(), info.screen_size_px, uploads.drain(..), &vertices);
+                    })),
+                };
+                // Only the glyphs take this color: backgrounds and lines stay.
+                let mut hidden = text.clone();
+                hidden.override_text_color = Some(Color32::TRANSPARENT);
+                *shape = Shape::Vec(vec![Shape::Text(hidden), Shape::Callback(callback)]);
+            }
+            _ => {}
+        }
+    }
+}
