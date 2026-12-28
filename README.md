@@ -8,7 +8,7 @@ egui smooths its text in shades of gray. This plugin draws the same text with Di
 
 ```toml
 [dependencies]
-egui-cleartype = { git = "https://github.com/dragonofmercy/egui-cleartype" }
+egui-cleartype = "0.38"
 ```
 
 ```rust
