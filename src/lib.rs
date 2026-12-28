@@ -8,7 +8,9 @@
 //! # struct App;
 //! # impl eframe::App for App { fn ui(&mut self, _: &mut egui::Ui, _: &mut eframe::Frame) {} }
 //! # fn main() -> eframe::Result {
-//! eframe::run_native("app", eframe::NativeOptions::default(), Box::new(|cc| {
+//! // eframe uses wgpu by default, and `cc.gl` is then `None`.
+//! let options = eframe::NativeOptions { renderer: eframe::Renderer::Glow, ..Default::default() };
+//! eframe::run_native("app", options, Box::new(|cc| {
 //!     if let Some(gl) = &cc.gl
 //!         && let Err(e) = egui_cleartype::install(&cc.egui_ctx, gl)
 //!     {
@@ -19,7 +21,7 @@
 //! # }
 //! ```
 //!
-//! It needs the `glow` renderer and OpenGL 3.3. Everywhere else, [`install`] returns an [`Error`] and egui's own text stays.
+//! It needs the `glow` feature and renderer of eframe, and OpenGL 3.3. Everywhere else, [`install`] returns an [`Error`] and egui's own text stays.
 //!
 //! A text the plugin cannot draw alike stays with egui as a whole: emoji, italics, rotated text, combining marks, scripts whose
 //! letters change shape (Arabic, Devanagari...), variable font coordinates, fonts with a scale or an offset in their

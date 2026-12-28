@@ -1,48 +1,81 @@
 # egui-cleartype
 
-ClearType text for [egui](https://github.com/emilk/egui) on Windows.
+Sharper text for your [egui](https://github.com/emilk/egui) app on Windows, drawn with ClearType like in other Windows programs.
 
-egui smooths its text in shades of gray. This plugin draws the same text with DirectWrite's ClearType glyphs, one coverage per subpixel, with the contrast and gamma set in Windows. egui still does the layout, the selection, the backgrounds and the accessibility, so no widget changes.
+egui smooths its text in shades of gray, which can look blurry at small sizes on an ordinary screen. This plugin draws the same text with Windows' own ClearType, using the contrast and gamma the user chose in the ClearType tuner. You install it once at startup and your widgets stay as they are, because egui still handles the layout, the selection and accessibility.
 
-## Use
+## Getting started
+
+Add the crate, and turn on the `glow` feature of eframe:
 
 ```toml
 [dependencies]
+eframe = { version = "0.38", features = ["glow"] }
 egui-cleartype = "0.38"
 ```
 
+Then choose the `glow` renderer and install the plugin when the app is created:
+
 ```rust
-eframe::run_native("app", eframe::NativeOptions::default(), Box::new(|cc| {
-    if let Some(gl) = &cc.gl
-        && let Err(e) = egui_cleartype::install(&cc.egui_ctx, gl)
-    {
-        eprintln!("egui's own text: {e}");
+use eframe::egui;
+
+struct App;
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        egui::CentralPanel::default().show(ui, |ui| ui.label("Hello, ClearType!"));
     }
-    Ok(Box::new(App::default()))
-}))
+}
+
+fn main() -> eframe::Result {
+    let options = eframe::NativeOptions { renderer: eframe::Renderer::Glow, ..Default::default() };
+    eframe::run_native("My app", options, Box::new(|cc| {
+        if let Some(gl) = &cc.gl
+            && let Err(e) = egui_cleartype::install(&cc.egui_ctx, gl)
+        {
+            eprintln!("ClearType is not available: {e}");
+        }
+        Ok(Box::new(App))
+    }))
+}
 ```
 
-It draws the fonts egui has, set before or after. `set_enabled` goes back to egui's own text and to ClearType again.
+If `install` returns an error, you can ignore it: the app keeps egui's normal text. On Linux and macOS it always returns one.
 
-To compare both: `cargo run --example compare`.
+To let your users choose, `egui_cleartype::set_enabled(ctx, false)` goes back to egui's text and `true` brings ClearType back. Your own fonts work too, whether you set them before or after `install`.
 
-## Needs
+## See the difference
 
-- Windows 10 1703 or later, with ClearType on. On other systems the crate builds, and `install` returns an error.
-- The `glow` renderer of eframe and OpenGL 3.3. There is no `wgpu` support.
-- egui 0.38. The plugin depends on how egui lays out its text, so each version follows one minor version of egui: 0.38.x is for egui 0.38.
+Clone this repository and run the example. It has a checkbox to switch between ClearType and egui's own text:
 
-When something is missing, egui's own text stays.
+```sh
+cargo run --example compare
+```
 
-## Limits
+## Requirements
 
-- These stay with egui, for the whole text they are in: emoji, italics, rotated text, combining marks, scripts whose letters change shape (Arabic, Devanagari and others), variable font coordinates, and fonts with a scale or an offset in their `FontTweak`.
-- The ligatures and alternates that keep one glyph per letter, as in some programming fonts, are drawn as plain letters.
-- The window must be opaque behind the text.
-- The settings of Windows are read by `install`, for the main screen.
+- Windows 10 version 1703 or later, with ClearType turned on.
+- eframe with the `glow` renderer, and OpenGL 3.3. `wgpu` is not supported.
+- egui 0.38. The plugin follows egui's version numbers: use 0.38.x with egui 0.38.
+
+## I don't see any change
+
+Check the renderer first. eframe uses `wgpu` by default, and `cc.gl` is then `None`, so the plugin is never installed and no error is printed. Set `renderer: eframe::Renderer::Glow` as in the example above.
+
+If `install` says that ClearType is off, search for "ClearType" in the Start menu to turn it on, then restart the app. The Windows settings are only read at startup, for the main screen.
+
+## Known limits
+
+Some text is still drawn by egui. When a label contains one of these, the whole label stays in egui's style:
+
+- emoji, italics, rotated text and combining marks
+- scripts whose letters change shape, such as Arabic or Devanagari
+- variable font coordinates, and fonts with a scale or an offset in their `FontTweak`
+
+Programming ligatures that keep one glyph per letter are drawn as plain letters. The window also has to be opaque behind the text.
 
 ## License
 
-MIT, see `LICENSE`.
+MIT, see [LICENSE](LICENSE).
 
 The contrast and gamma correction in `src/gpu.rs` comes from [Windows Terminal](https://github.com/microsoft/terminal), MIT license, Copyright (c) Microsoft Corporation. All rights reserved.
