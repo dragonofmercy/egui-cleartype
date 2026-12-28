@@ -1,0 +1,57 @@
+# Every week, tests the crate with the latest egui. Opens one issue per egui version that breaks it, or that needs a new
+# version of the crate.
+name: Latest egui
+
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    outputs:
+      latest: ${{ steps.egui.outputs.latest }}
+      new: ${{ steps.egui.outputs.new }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Take the latest egui
+        id: egui
+        shell: bash
+        run: |
+          latest=$(curl -fsS --retry 3 -A curl https://crates.io/api/v1/crates/egui | jq -r .crate.max_stable_version | tr -d '\r')
+          [[ $latest =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          minor=${latest%.*}
+          new=true
+          if grep -q "^egui = { version = \"$minor\"" Cargo.toml; then new=false; fi
+          sed -i -E "s/^(egui|egui_glow|eframe) = \{ version = \"[^\"]+\"/\1 = { version = \"$minor\"/" Cargo.toml
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+      - run: cargo update
+      - run: cargo test
+
+  report:
+    needs: test
+    if: ${{ !cancelled() && needs.test.outputs.latest != '' && (needs.test.result == 'failure' || needs.test.outputs.new == 'true') }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "egui ${{ needs.test.outputs.latest }}: ${{ needs.test.result == 'success' && 'new version needed, the tests pass' || 'the tests fail' }}"
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          titles=$(gh issue list --state all --limit 1000 --json title --jq '.[].title')
+          if grep -Fxq "$TITLE" <<< "$titles"; then exit 0; fi
+          gh issue create --title "$TITLE" --body "Run: $RUN
+
+          The tests do not cover OpenGL: check the \`compare\` example on screen before a release."
