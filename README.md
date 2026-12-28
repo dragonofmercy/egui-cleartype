@@ -1,5 +1,10 @@
 # egui-cleartype
 
+[![crates.io](https://img.shields.io/crates/v/egui-cleartype.svg)](https://crates.io/crates/egui-cleartype)
+[![docs.rs](https://img.shields.io/docsrs/egui-cleartype)](https://docs.rs/egui-cleartype)
+[![Latest egui](https://github.com/dragonofmercy/egui-cleartype/actions/workflows/egui.yml/badge.svg)](https://github.com/dragonofmercy/egui-cleartype/actions/workflows/egui.yml)
+[![License: MIT](https://img.shields.io/crates/l/egui-cleartype.svg)](LICENSE)
+
 Sharper text for your [egui](https://github.com/emilk/egui) app on Windows, drawn with ClearType like in other Windows programs.
 
 egui smooths its text in shades of gray, which can look blurry at small sizes on an ordinary screen. This plugin draws the same text with Windows' own ClearType, using the contrast and gamma the user chose in the ClearType tuner. You install it once at startup and your widgets stay as they are, because egui still handles the layout, the selection and accessibility.
