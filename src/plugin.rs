@@ -1,15 +1,16 @@
-//! The egui plugin: replaces each text of the output by a hidden copy and a callback that draws its glyphs.
+//! The egui plugin: replaces each text of the output by a callback that draws its glyphs, over a hidden copy if egui has more to draw.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use egui::emath::TSTransform;
 use egui::epaint::PaintCallback;
+use egui::mutex::Mutex;
 use egui::{Color32, Context, FullOutput, Plugin, Rect, Shape};
 use egui_glow::{CallbackFn, glow};
 use windows::Win32::UI::WindowsAndMessaging::{FE_FONTSMOOTHINGCLEARTYPE, SPI_GETFONTSMOOTHING, SPI_GETFONTSMOOTHINGTYPE, SYSTEM_PARAMETERS_INFO_ACTION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
 
 use crate::Error;
-use crate::glyphs::Glyphs;
+use crate::glyphs::{Glyphs, only_glyphs};
 use crate::gpu::{Gpu, Upload};
 
 pub fn install(ctx: &Context, gl: &glow::Context) -> Result<(), Error> {
@@ -70,7 +71,7 @@ impl Plugin for ClearType {
                 self.replace(&mut clipped.shape, clipped.clip_rect, scale);
             }
         }
-        self.uploads.lock().unwrap_or_else(PoisonError::into_inner).append(&mut self.glyphs.uploads);
+        self.uploads.lock().append(&mut self.glyphs.uploads);
         if self.glyphs.wants_another_frame() {
             ctx.request_repaint();
         }
@@ -87,10 +88,14 @@ impl ClearType {
                 let callback = PaintCallback {
                     rect: text.visual_bounding_rect().expand(2.0),
                     callback: Arc::new(CallbackFn::new(move |info, painter| {
-                        let mut uploads = uploads.lock().unwrap_or_else(PoisonError::into_inner);
+                        let mut uploads = uploads.lock();
                         gpu.paint(painter.gl(), info.screen_size_px, uploads.drain(..), &vertices);
                     })),
                 };
+                if only_glyphs(text) {
+                    *shape = Shape::Callback(callback);
+                    return;
+                }
                 // Only the glyphs take this color: backgrounds and lines stay.
                 let mut hidden = text.clone();
                 hidden.override_text_color = Some(Color32::TRANSPARENT);

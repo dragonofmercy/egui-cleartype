@@ -4,13 +4,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::epaint::TextShape;
-use egui::{Color32, FontData, FontDefinitions, FontFamily, Rect};
+use egui::{Color32, FontData, FontDefinitions, FontFamily, Rect, Stroke};
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::core::Result;
 
-use crate::atlas::{Atlas, START};
-use crate::gpu::{Sprite, Upload};
+use crate::atlas::Atlas;
+use crate::gpu::{Sprite, Upload, quad};
 
+/// First size of the atlas.
+const START: u32 = 1024;
 /// Positions of a glyph inside a pixel.
 const STEPS: f32 = 4.0;
 /// Frames before a full atlas may ask for another frame again, or a page with too many glyphs would repaint for ever.
@@ -24,26 +26,20 @@ struct Key {
     step: u8,
 }
 
-enum Face {
-    DirectWrite(IDWriteFontFace),
-    /// Refused by DirectWrite.
-    Egui,
-}
-
 /// The glyphs drawn by DirectWrite, and where they are in the atlas.
 pub struct Glyphs {
     factory: IDWriteFactory5,
     loader: IDWriteInMemoryFontFileLoader,
     params: IDWriteRenderingParams,
     fonts: FontDefinitions,
-    /// By the index of the font in `fonts.font_data`, opened when first needed.
-    faces: HashMap<usize, Face>,
+    /// By the address of the font in `fonts.font_data`, opened when first needed. `None` when DirectWrite refuses it.
+    faces: HashMap<usize, Option<IDWriteFontFace>>,
     characters: HashMap<FontFamily, HashMap<char, Option<(usize, u16)>>>,
     sprites: HashMap<Key, Sprite>,
     atlas: Atlas,
     full: bool,
-    frame: u64,
-    last_reset: Option<u64>,
+    /// Frames before the atlas may be emptied again.
+    wait: u64,
     pub uploads: Vec<Upload>,
 }
 
@@ -66,8 +62,7 @@ impl Glyphs {
                 sprites: HashMap::new(),
                 atlas: Atlas::new(START),
                 full: false,
-                frame: 0,
-                last_reset: None,
+                wait: 0,
                 uploads: Vec::new(),
             })
         }
@@ -100,20 +95,16 @@ impl Glyphs {
 
     /// Makes room if the last frame ran out of it. No callback of that frame is painted any more.
     pub fn start_frame(&mut self, max_atlas: u32) {
-        self.frame += 1;
-        if self.full && self.may_reset() {
-            self.last_reset = Some(self.frame);
+        self.wait = self.wait.saturating_sub(1);
+        if self.wants_another_frame() {
+            self.wait = RESET_FRAMES;
             self.reset((self.atlas.size * 2).min(max_atlas));
         }
     }
 
     /// Some text went back to egui for lack of room, and the next frame can make some.
     pub fn wants_another_frame(&self) -> bool {
-        self.full && self.may_reset()
-    }
-
-    fn may_reset(&self) -> bool {
-        self.last_reset.is_none_or(|last| self.frame >= last + RESET_FRAMES)
+        self.full && self.wait == 0
     }
 
     fn reset(&mut self, size: u32) {
@@ -164,14 +155,12 @@ impl Glyphs {
                 }
                 let x = row_origin.x + cursor;
                 cursor += glyph.advance_width * scale;
-                if glyph.uv_rect.is_nothing() {
-                    // Empty, unless its letter was drawn by the glyph before (ligature, accent).
-                    if glyph.chr.is_whitespace() {
-                        continue;
-                    }
-                    return None;
+                let empty = glyph.uv_rect.is_nothing();
+                if empty && glyph.chr.is_whitespace() {
+                    continue;
                 }
-                if glyph.is_color || format.italics || !format.coords.as_ref().is_empty() || shaped(glyph.chr) {
+                // An empty glyph here had its letter drawn by the one before (ligature, accent).
+                if empty || glyph.is_color || format.italics || !format.coords.as_ref().is_empty() || shaped(glyph.chr) {
                     return None;
                 }
                 let own = row.visuals.mesh.vertices.get(glyph.first_vertex as usize)?.color;
@@ -194,12 +183,12 @@ impl Glyphs {
 
     /// `None` when the font cannot draw it, or when the atlas is full.
     fn sprite(&mut self, family: &FontFamily, chr: char, size: f32, step: u8) -> Option<Sprite> {
-        let (index, glyph) = self.find(family, chr)?;
-        let key = Key { face: index, glyph, size: size.to_bits(), step };
+        let (id, glyph) = self.find(family, chr)?;
+        let key = Key { face: id, glyph, size: size.to_bits(), step };
         if let Some(known) = self.sprites.get(&key) {
             return Some(*known);
         }
-        let Some(Face::DirectWrite(face)) = self.faces.get(&index) else { return None };
+        let face = self.faces.get(&id)?.as_ref()?;
         if self.full {
             return None;
         }
@@ -223,14 +212,15 @@ impl Glyphs {
         }
         let mut found = None;
         for name in self.fonts.families.get(family)? {
-            let Some((index, (_, data))) = self.fonts.font_data.iter().enumerate().find(|(_, (key, _))| *key == name) else { continue };
-            let face = self.faces.entry(index).or_insert_with(|| open(&self.factory, &self.loader, data));
+            let Some(data) = self.fonts.font_data.get(name) else { continue };
+            let id = Arc::as_ptr(data) as usize;
+            let face = self.faces.entry(id).or_insert_with(|| open(&self.factory, &self.loader, data).ok());
             // A font only egui can read may be the one it picked.
-            let Face::DirectWrite(face) = face else { break };
+            let Some(face) = face else { break };
             let mut glyph = 0;
             // SAFETY: one code point in, one index out.
             if unsafe { face.GetGlyphIndices(&u32::from(chr), 1, &mut glyph) }.is_ok() && glyph != 0 {
-                found = (!tweaked(data)).then_some((index, glyph));
+                found = (!tweaked(data)).then_some((id, glyph));
                 break;
             }
         }
@@ -284,18 +274,20 @@ impl Drop for Glyphs {
     }
 }
 
-fn open(factory: &IDWriteFactory5, loader: &IDWriteInMemoryFontFileLoader, data: &FontData) -> Face {
+fn open(factory: &IDWriteFactory5, loader: &IDWriteInMemoryFontFileLoader, data: &FontData) -> Result<IDWriteFontFace> {
     let bytes = (*data.font).as_ref();
     // SAFETY: without an owner, the loader copies the bytes. The out parameters live through the calls.
-    let face = unsafe {
-        (|| {
-            let file = loader.CreateInMemoryFontFileReference(factory, bytes.as_ptr().cast(), bytes.len() as u32, None)?;
-            let (mut supported, mut file_type, mut face_type, mut count) = (false.into(), DWRITE_FONT_FILE_TYPE_UNKNOWN, DWRITE_FONT_FACE_TYPE_UNKNOWN, 0);
-            file.Analyze(&mut supported, &mut file_type, Some(&mut face_type), &mut count)?;
-            factory.CreateFontFace(face_type, &[Some(file)], data.index, DWRITE_FONT_SIMULATIONS_NONE)
-        })()
-    };
-    face.map_or(Face::Egui, Face::DirectWrite)
+    unsafe {
+        let file = loader.CreateInMemoryFontFileReference(factory, bytes.as_ptr().cast(), bytes.len() as u32, None)?;
+        let (mut supported, mut file_type, mut face_type, mut count) = (false.into(), DWRITE_FONT_FILE_TYPE_UNKNOWN, DWRITE_FONT_FACE_TYPE_UNKNOWN, 0);
+        file.Analyze(&mut supported, &mut file_type, Some(&mut face_type), &mut count)?;
+        factory.CreateFontFace(face_type, &[Some(file)], data.index, DWRITE_FONT_SIMULATIONS_NONE)
+    }
+}
+
+/// No background, line or selection: egui has nothing left to draw once the glyphs are hidden.
+pub fn only_glyphs(text: &TextShape) -> bool {
+    text.underline == Stroke::NONE && text.galley.rows.iter().all(|row| row.visuals.glyph_vertex_range.len() == row.visuals.mesh.vertices.len())
 }
 
 /// Not drawn at the size or the place of the text.
@@ -308,16 +300,6 @@ fn tweaked(data: &FontData) -> bool {
 fn shaped(chr: char) -> bool {
     matches!(u32::from(chr),
         0x0300..=0x036F | 0x0590..=0x109F | 0x1700..=0x1CFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xA800..=0xABFF | 0xFB00..=0xFDFF | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F | 0xFE70..=0xFEFF | 0x10800..=0x11FFF | 0x1E000..=0x1EFFF)
-}
-
-fn quad(out: &mut Vec<u8>, left: f32, top: f32, sprite: Sprite, color: Color32) {
-    let (width, height) = (sprite.width as f32, sprite.height as f32);
-    for (x, y) in [(0.0, 0.0), (width, 0.0), (0.0, height), (0.0, height), (width, 0.0), (width, height)] {
-        for value in [left + x, top + y, sprite.x as f32 + x, sprite.y as f32 + y] {
-            out.extend(value.to_ne_bytes());
-        }
-        out.extend(color.to_array());
-    }
 }
 
 #[cfg(test)]
@@ -417,6 +399,19 @@ mod tests {
         let mut rotated = label("Print");
         rotated.angle = 0.5;
         assert!(vertices(&mut glyphs, &rotated).is_none());
+    }
+
+    #[test]
+    fn backgrounds_and_lines_stay_with_egui() {
+        let rich = || egui::RichText::new("Print");
+        assert!(only_glyphs(&label(rich())));
+        for decorated in [rich().underline(), rich().strikethrough(), rich().background_color(Color32::RED)] {
+            assert!(!only_glyphs(&label(decorated)));
+        }
+        let mut selected = label(rich());
+        let all = egui::text_selection::CCursorRange::select_all(&selected.galley);
+        egui::text_selection::visuals::paint_text_selection(&mut selected.galley, &egui::Visuals::dark(), &all, None);
+        assert!(!only_glyphs(&selected));
     }
 
     #[test]

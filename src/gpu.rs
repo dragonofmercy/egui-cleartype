@@ -1,8 +1,7 @@
 //! The OpenGL side.
 
+use egui::Color32;
 use egui_glow::glow::{self, HasContext};
-
-use crate::atlas::START;
 
 /// Bytes of a vertex: position and texel (4 floats), then color.
 pub const VERTEX: usize = 20;
@@ -97,12 +96,12 @@ impl Gpu {
             gl.uniform_1_f32(gl.get_uniform_location(program, "contrast").as_ref(), contrast);
             gl.use_program(None);
 
+            // `Upload::Reset` gives it its size, before the first glyph.
             let texture = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(texture));
             // No mipmaps, or the texture is incomplete.
             gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
             gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
-            allocate(gl, START);
             gl.bind_texture(glow::TEXTURE_2D, None);
 
             let array = gl.create_vertex_array()?;
@@ -134,7 +133,7 @@ impl Gpu {
             gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
             for upload in uploads {
                 match upload {
-                    Upload::Reset(size) => allocate(gl, size),
+                    Upload::Reset(size) => gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, size as i32, size as i32, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None)),
                     Upload::Glyph(sprite, rgba) => {
                         let (x, y, width, height) = (sprite.x as i32, sprite.y as i32, sprite.width as i32, sprite.height as i32);
                         gl.tex_sub_image_2d(glow::TEXTURE_2D, 0, x, y, width, height, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(&rgba)));
@@ -156,10 +155,13 @@ impl Gpu {
     }
 }
 
-/// # Safety
-/// The context is current and the atlas is bound.
-unsafe fn allocate(gl: &glow::Context, size: u32) {
-    unsafe { gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, size as i32, size as i32, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None)) }
+/// The six vertices of a glyph, as the attributes of `Gpu::new` read them.
+pub fn quad(out: &mut Vec<u8>, left: f32, top: f32, sprite: Sprite, color: Color32) {
+    let (width, height) = (sprite.width as f32, sprite.height as f32);
+    for (x, y) in [(0.0, 0.0), (width, 0.0), (0.0, height), (0.0, height), (width, 0.0), (width, height)] {
+        let [a, b, c, d] = [left + x, top + y, sprite.x as f32 + x, sprite.y as f32 + y].map(f32::to_ne_bytes);
+        out.extend_from_slice([a, b, c, d, color.to_array()].as_flattened());
+    }
 }
 
 /// DirectWrite's table for gamma 1.0 to 2.2, as published in Windows Terminal (MIT).

@@ -19,7 +19,6 @@ windows = { version = "0.62", features = ["Win32_Graphics_DirectWrite", "Win32_U
 
 [dev-dependencies]
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow"] }
-egui = { version = "0.38", default-features = false, features = ["default_fonts"] }
 
 [package.metadata.docs.rs]
 default-target = "x86_64-pc-windows-msvc"

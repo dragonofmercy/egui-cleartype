@@ -1,7 +1,5 @@
 //! Where the glyphs are in the texture.
 
-pub const START: u32 = 1024;
-
 /// Rows of glyphs, filled from left to right.
 pub struct Atlas {
     pub size: u32,

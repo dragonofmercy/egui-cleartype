@@ -1,8 +1,6 @@
 //! The same page with ClearType and with egui's own text: `cargo run --example compare`.
 
-use std::sync::Arc;
-
-use eframe::egui::{self, FontData, FontDefinitions, FontFamily, RichText};
+use eframe::egui::{self, FontData, FontFamily, FontInsert, FontPriority, InsertFontFamily, RichText};
 
 struct Compare {
     status: String,
@@ -17,10 +15,11 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             // The font of Windows, where there is one.
             if let Ok(segoe) = std::fs::read("C:/Windows/Fonts/segoeui.ttf") {
-                let mut fonts = FontDefinitions::default();
-                fonts.font_data.insert("segoe".into(), Arc::new(FontData::from_owned(segoe)));
-                fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "segoe".into());
-                cc.egui_ctx.set_fonts(fonts);
+                let first = InsertFontFamily {
+                    family: FontFamily::Proportional,
+                    priority: FontPriority::Highest,
+                };
+                cc.egui_ctx.add_font(FontInsert::new("segoe", FontData::from_owned(segoe), vec![first]));
             }
             let status = match &cc.gl {
                 Some(gl) => egui_cleartype::install(&cc.egui_ctx, gl).map_or_else(|e| e.to_string(), |()| "ClearType is available".into()),
