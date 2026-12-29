@@ -33,6 +33,19 @@ pub fn install(ctx: &Context, gl: &glow::Context) -> Result<(), Error> {
     })
 }
 
+#[cfg(feature = "wgpu")]
+pub fn install_wgpu(ctx: &Context, state: &egui_wgpu::RenderState, options: egui_wgpu::RendererOptions) -> Result<(), Error> {
+    use std::sync::Arc;
+
+    add(ctx, |gamma, contrast, uploads| {
+        let gpu = crate::gpu::wgpu::Gpu::new(&state.device, state.target_format, options, gamma, contrast, uploads);
+        let gpu = Arc::new(gpu.map_err(Error::Wgpu)?);
+        let max_atlas = gpu.max_atlas;
+        let paint: Paint = Box::new(move |rect, vertices| gpu.callback(rect, vertices));
+        Ok((paint, max_atlas))
+    })
+}
+
 /// Adds the plugin with what `backend` makes of the gamma, the contrast and the uploads: its `Paint` and largest atlas.
 fn add(ctx: &Context, backend: impl FnOnce(f32, f32, Uploads) -> Result<(Paint, u32), Error>) -> Result<(), Error> {
     if !enabled_in_windows() {

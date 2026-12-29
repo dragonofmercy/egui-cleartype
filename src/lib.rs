@@ -21,13 +21,13 @@
 //! # }
 //! ```
 //!
-//! It needs the `glow` feature and renderer of eframe, and OpenGL 3.3. Everywhere else, [`install`] returns an [`Error`] and egui's own text stays.
+//! It needs the `glow` feature and renderer of eframe, and OpenGL 3.3. Everywhere else, `install` returns an [`Error`] and egui's own text stays.
 //!
 //! A text the plugin cannot draw alike stays with egui as a whole: emoji, italics, rotated text, combining marks, scripts whose
 //! letters change shape (Arabic, Devanagari...), variable font coordinates, fonts with a scale or an offset in their
 //! [`FontTweak`](egui::FontTweak).
 
-#[cfg(not(feature = "glow"))]
+#[cfg(not(any(feature = "glow", feature = "wgpu")))]
 compile_error!("egui-cleartype needs its `glow` or its `wgpu` feature");
 
 use egui::Context;
@@ -53,6 +53,8 @@ pub enum Error {
     Disabled,
     /// OpenGL is too old, or refused the shader.
     OpenGl(String),
+    /// wgpu draws in another format than `Rgba8Unorm` or `Bgra8Unorm`, or refused the pipelines.
+    Wgpu(String),
     /// DirectWrite failed. It needs Windows 10 1703.
     DirectWrite(String),
 }
@@ -63,6 +65,7 @@ impl std::fmt::Display for Error {
             Self::Platform => f.write_str("ClearType only exists on Windows"),
             Self::Disabled => f.write_str("ClearType is off in Windows"),
             Self::OpenGl(details) => write!(f, "OpenGL: {details}"),
+            Self::Wgpu(details) => write!(f, "wgpu: {details}"),
             Self::DirectWrite(details) => write!(f, "DirectWrite: {details}"),
         }
     }
@@ -88,7 +91,29 @@ pub fn install(ctx: &Context, gl: &glow::Context) -> Result<(), Error> {
     }
 }
 
-/// Goes back to egui's own text, or to ClearType again. Does nothing if [`install`] failed.
+/// Draws the text of `ctx` with ClearType from now on, in an app that uses the wgpu renderer.
+///
+/// Call it once per context, with the `wgpu_render_state` of the closure eframe creates the app with. The fonts can be set before
+/// or after. The settings of Windows are read here only.
+///
+/// `options` must be those of egui's renderer, or wgpu reports a validation error on the first text.
+/// [`RendererOptions::default()`](egui_wgpu::RendererOptions) is right unless the app sets `multisampling`, `depth_buffer` or
+/// `stencil_buffer` in its `NativeOptions`.
+///
+/// # Errors
+/// When ClearType is not available. The text is then egui's own, so the error can be ignored.
+#[cfg(feature = "wgpu")]
+pub fn install_wgpu(ctx: &Context, state: &egui_wgpu::RenderState, options: egui_wgpu::RendererOptions) -> Result<(), Error> {
+    #[cfg(windows)]
+    return plugin::install_wgpu(ctx, state, options);
+    #[cfg(not(windows))]
+    {
+        let _ = (ctx, state, options);
+        Err(Error::Platform)
+    }
+}
+
+/// Goes back to egui's own text, or to ClearType again. Does nothing if the plugin is not installed.
 pub fn set_enabled(ctx: &Context, enabled: bool) {
     #[cfg(windows)]
     plugin::set_enabled(ctx, enabled);

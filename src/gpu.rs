@@ -8,6 +8,8 @@ use egui::{Color32, Rect};
 
 #[cfg(feature = "glow")]
 pub mod gl;
+#[cfg(feature = "wgpu")]
+pub mod wgpu;
 
 /// Bytes of a vertex: position and texel (4 floats), then color.
 pub const VERTEX: usize = 20;
@@ -30,13 +32,13 @@ pub enum Upload {
     Glyph(Sprite, Vec<u8>),
 }
 
-/// Done by the first callback painted.
+/// Done by the first callback of the frame.
 pub type Uploads = Arc<Mutex<Vec<Upload>>>;
 
 /// The callback that draws these vertices, inside this rectangle.
 pub type Paint = Box<dyn Fn(Rect, Vec<u8>) -> PaintCallback + Send + Sync>;
 
-/// The six vertices of a glyph, as the attributes of `gl::Gpu::new` read them.
+/// The six vertices of a glyph, as the vertex attributes of each `Gpu::new` read them.
 pub fn quad(out: &mut Vec<u8>, left: f32, top: f32, sprite: Sprite, color: Color32) {
     let (width, height) = (sprite.width as f32, sprite.height as f32);
     for (x, y) in [(0.0, 0.0), (width, 0.0), (0.0, height), (0.0, height), (width, 0.0), (width, height)] {
