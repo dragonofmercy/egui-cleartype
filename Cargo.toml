@@ -10,9 +10,13 @@ readme = "README.md"
 keywords = ["egui", "cleartype", "directwrite", "text", "subpixel"]
 categories = ["gui", "rendering", "os::windows-apis"]
 
+[features]
+default = ["glow"]
+glow = ["dep:egui_glow"]
+
 [dependencies]
 egui = { version = "0.38", default-features = false }
-egui_glow = { version = "0.38", default-features = false }
+egui_glow = { version = "0.38", default-features = false, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Graphics_DirectWrite", "Win32_UI_WindowsAndMessaging"] }

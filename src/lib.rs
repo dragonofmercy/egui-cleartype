@@ -27,7 +27,11 @@
 //! letters change shape (Arabic, Devanagari...), variable font coordinates, fonts with a scale or an offset in their
 //! [`FontTweak`](egui::FontTweak).
 
+#[cfg(not(feature = "glow"))]
+compile_error!("egui-cleartype needs its `glow` or its `wgpu` feature");
+
 use egui::Context;
+#[cfg(feature = "glow")]
 use egui_glow::glow;
 
 #[cfg(windows)]
@@ -73,6 +77,7 @@ impl std::error::Error for Error {}
 ///
 /// # Errors
 /// When ClearType is not available. The text is then egui's own, so the error can be ignored.
+#[cfg(feature = "glow")]
 pub fn install(ctx: &Context, gl: &glow::Context) -> Result<(), Error> {
     #[cfg(windows)]
     return plugin::install(ctx, gl);

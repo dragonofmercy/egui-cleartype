@@ -83,4 +83,4 @@ Programming ligatures that keep one glyph per letter are drawn as plain letters.
 
 MIT, see [LICENSE](LICENSE).
 
-The contrast and gamma correction in `src/gpu.rs` comes from [Windows Terminal](https://github.com/microsoft/terminal), MIT license, Copyright (c) Microsoft Corporation. All rights reserved.
+The contrast and gamma correction in `src/gpu.rs` and `src/gpu/` comes from [Windows Terminal](https://github.com/microsoft/terminal), MIT license, Copyright (c) Microsoft Corporation. All rights reserved.

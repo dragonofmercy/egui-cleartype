@@ -1,19 +1,40 @@
 //! The egui plugin: replaces each text of the output by a callback that draws its glyphs, over a hidden copy if egui has more to draw.
 
-use std::sync::Arc;
-
 use egui::emath::TSTransform;
-use egui::epaint::PaintCallback;
-use egui::mutex::Mutex;
 use egui::{Color32, Context, FullOutput, Plugin, Rect, Shape};
+#[cfg(feature = "glow")]
 use egui_glow::{CallbackFn, glow};
 use windows::Win32::UI::WindowsAndMessaging::{FE_FONTSMOOTHINGCLEARTYPE, SPI_GETFONTSMOOTHING, SPI_GETFONTSMOOTHINGTYPE, SYSTEM_PARAMETERS_INFO_ACTION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
 
 use crate::Error;
 use crate::glyphs::{Glyphs, only_glyphs};
-use crate::gpu::{Gpu, Upload};
+use crate::gpu::{Paint, Uploads};
 
+#[cfg(feature = "glow")]
 pub fn install(ctx: &Context, gl: &glow::Context) -> Result<(), Error> {
+    use std::sync::Arc;
+
+    use egui::epaint::PaintCallback;
+
+    add(ctx, |gamma, contrast, uploads| {
+        let gpu = Arc::new(crate::gpu::gl::Gpu::new(gl, gamma, contrast).map_err(Error::OpenGl)?);
+        let max_atlas = gpu.max_atlas;
+        let paint: Paint = Box::new(move |rect, vertices| {
+            let (gpu, uploads) = (gpu.clone(), uploads.clone());
+            PaintCallback {
+                rect,
+                callback: Arc::new(CallbackFn::new(move |info, painter| {
+                    let mut uploads = uploads.lock();
+                    gpu.paint(painter.gl(), info.screen_size_px, uploads.drain(..), &vertices);
+                })),
+            }
+        });
+        Ok((paint, max_atlas))
+    })
+}
+
+/// Adds the plugin with what `backend` makes of the gamma, the contrast and the uploads: its `Paint` and largest atlas.
+fn add(ctx: &Context, backend: impl FnOnce(f32, f32, Uploads) -> Result<(Paint, u32), Error>) -> Result<(), Error> {
     if !enabled_in_windows() {
         return Err(Error::Disabled);
     }
@@ -22,11 +43,13 @@ pub fn install(ctx: &Context, gl: &glow::Context) -> Result<(), Error> {
         return Err(Error::Disabled);
     }
     let (gamma, contrast) = glyphs.correction();
-    let gpu = Gpu::new(gl, gamma, contrast).map_err(Error::OpenGl)?;
+    let uploads = Uploads::default();
+    let (paint, max_atlas) = backend(gamma, contrast, uploads.clone())?;
     ctx.add_plugin(ClearType {
         glyphs,
-        gpu: Arc::new(gpu),
-        uploads: Arc::default(),
+        paint,
+        max_atlas,
+        uploads,
         enabled: true,
     });
     Ok(())
@@ -48,9 +71,9 @@ fn enabled_in_windows() -> bool {
 
 struct ClearType {
     glyphs: Glyphs,
-    gpu: Arc<Gpu>,
-    /// Done by the first callback painted.
-    uploads: Arc<Mutex<Vec<Upload>>>,
+    paint: Paint,
+    max_atlas: u32,
+    uploads: Uploads,
     enabled: bool,
 }
 
@@ -64,7 +87,7 @@ impl Plugin for ClearType {
             return;
         }
         ctx.fonts(|fonts| self.glyphs.set_fonts(fonts.definitions()));
-        self.glyphs.start_frame(self.gpu.max_atlas);
+        self.glyphs.start_frame(self.max_atlas);
         let scale = output.pixels_per_point;
         for clipped in &mut output.shapes {
             if clipped.transform_after_tessellation == TSTransform::IDENTITY {
@@ -84,14 +107,7 @@ impl ClearType {
             Shape::Vec(shapes) => shapes.iter_mut().for_each(|shape| self.replace(shape, clip, scale)),
             Shape::Text(text) => {
                 let Some(vertices) = self.glyphs.vertices(text, clip, scale).filter(|vertices| !vertices.is_empty()) else { return };
-                let (gpu, uploads) = (self.gpu.clone(), self.uploads.clone());
-                let callback = PaintCallback {
-                    rect: text.visual_bounding_rect().expand(2.0),
-                    callback: Arc::new(CallbackFn::new(move |info, painter| {
-                        let mut uploads = uploads.lock();
-                        gpu.paint(painter.gl(), info.screen_size_px, uploads.drain(..), &vertices);
-                    })),
-                };
+                let callback = (self.paint)(text.visual_bounding_rect().expand(2.0), vertices);
                 if only_glyphs(text) {
                     *shape = Shape::Callback(callback);
                     return;
