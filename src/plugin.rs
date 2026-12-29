@@ -1,9 +1,9 @@
 //! The egui plugin: replaces each text of the output by a callback that draws its glyphs, over a hidden copy if egui has more to draw.
 
+use std::sync::Arc;
+
 use egui::emath::TSTransform;
 use egui::{Color32, Context, FullOutput, Plugin, Rect, Shape};
-#[cfg(feature = "glow")]
-use egui_glow::{CallbackFn, glow};
 use windows::Win32::UI::WindowsAndMessaging::{FE_FONTSMOOTHINGCLEARTYPE, SPI_GETFONTSMOOTHING, SPI_GETFONTSMOOTHINGTYPE, SYSTEM_PARAMETERS_INFO_ACTION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
 
 use crate::Error;
@@ -11,32 +11,17 @@ use crate::glyphs::{Glyphs, only_glyphs};
 use crate::gpu::{Paint, Uploads};
 
 #[cfg(feature = "glow")]
-pub fn install(ctx: &Context, gl: &glow::Context) -> Result<(), Error> {
-    use std::sync::Arc;
-
-    use egui::epaint::PaintCallback;
-
+pub fn install(ctx: &Context, gl: &egui_glow::glow::Context) -> Result<(), Error> {
     add(ctx, |gamma, contrast, uploads| {
-        let gpu = Arc::new(crate::gpu::gl::Gpu::new(gl, gamma, contrast).map_err(Error::OpenGl)?);
+        let gpu = Arc::new(crate::gpu::gl::Gpu::new(gl, gamma, contrast, uploads).map_err(Error::OpenGl)?);
         let max_atlas = gpu.max_atlas;
-        let paint: Paint = Box::new(move |rect, vertices| {
-            let (gpu, uploads) = (gpu.clone(), uploads.clone());
-            PaintCallback {
-                rect,
-                callback: Arc::new(CallbackFn::new(move |info, painter| {
-                    let mut uploads = uploads.lock();
-                    gpu.paint(painter.gl(), info.screen_size_px, uploads.drain(..), &vertices);
-                })),
-            }
-        });
+        let paint: Paint = Box::new(move |rect, vertices| gpu.callback(rect, vertices));
         Ok((paint, max_atlas))
     })
 }
 
 #[cfg(feature = "wgpu")]
 pub fn install_wgpu(ctx: &Context, state: &egui_wgpu::RenderState, options: egui_wgpu::RendererOptions) -> Result<(), Error> {
-    use std::sync::Arc;
-
     add(ctx, |gamma, contrast, uploads| {
         let gpu = crate::gpu::wgpu::Gpu::new(&state.device, state.target_format, options, gamma, contrast, uploads);
         let gpu = Arc::new(gpu.map_err(Error::Wgpu)?);

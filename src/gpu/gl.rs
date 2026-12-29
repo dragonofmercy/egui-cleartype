@@ -1,8 +1,13 @@
 //! The OpenGL side.
 
+use std::sync::Arc;
+
+use egui::Rect;
+use egui::epaint::PaintCallback;
+use egui_glow::CallbackFn;
 use egui_glow::glow::{self, HasContext};
 
-use super::{MAX_ATLAS, Upload, VERTEX, gamma_ratios};
+use super::{MAX_ATLAS, Upload, Uploads, VERTEX, gamma_ratios};
 
 /// Its objects go with the context, when the last window closes.
 pub struct Gpu {
@@ -11,6 +16,7 @@ pub struct Gpu {
     array: glow::VertexArray,
     buffer: glow::Buffer,
     texture: glow::Texture,
+    uploads: Uploads,
     pub max_atlas: u32,
 }
 
@@ -48,7 +54,7 @@ void main() {
 }";
 
 impl Gpu {
-    pub fn new(gl: &glow::Context, gamma: f32, contrast: f32) -> Result<Self, String> {
+    pub fn new(gl: &glow::Context, gamma: f32, contrast: f32, uploads: Uploads) -> Result<Self, String> {
         let version = gl.version();
         if version.is_embedded || (version.major, version.minor) < (3, 3) {
             return Err(format!("version {}.{} instead of 3.3", version.major, version.minor));
@@ -100,18 +106,27 @@ impl Gpu {
                 array,
                 buffer,
                 texture,
+                uploads,
                 max_atlas: (gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE) as u32).min(MAX_ATLAS),
             })
         }
     }
 
+    pub fn callback(self: &Arc<Self>, rect: Rect, vertices: Vec<u8>) -> PaintCallback {
+        let gpu = self.clone();
+        PaintCallback {
+            rect,
+            callback: Arc::new(CallbackFn::new(move |info, painter| gpu.paint(painter.gl(), info.screen_size_px, &vertices))),
+        }
+    }
+
     /// egui sets its own state again afterwards, and has already set the clip rectangle.
-    pub fn paint(&self, gl: &glow::Context, [width, height]: [u32; 2], uploads: impl Iterator<Item = Upload>, vertices: &[u8]) {
+    fn paint(&self, gl: &glow::Context, [width, height]: [u32; 2], vertices: &[u8]) {
         // SAFETY: called by egui's painter with the context current; the slices have the sizes given.
         unsafe {
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
-            for upload in uploads {
+            for upload in self.uploads.lock().drain(..) {
                 match upload {
                     Upload::Reset(size) => gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, size as i32, size as i32, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None)),
                     Upload::Glyph(sprite, rgba) => {
