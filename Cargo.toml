@@ -10,14 +10,10 @@ readme = "README.md"
 keywords = ["egui", "cleartype", "directwrite", "text", "subpixel"]
 categories = ["gui", "rendering", "os::windows-apis"]
 
+# No default: the app names its renderer.
 [features]
-default = ["glow"]
 glow = ["dep:egui_glow"]
 wgpu = ["dep:egui-wgpu"]
-
-[[example]]
-name = "compare"
-required-features = ["glow"]
 
 [dependencies]
 egui = { version = "0.38", default-features = false }

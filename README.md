@@ -13,14 +13,14 @@ egui smooths its text in shades of gray, which can look blurry at small sizes on
 
 eframe can draw with wgpu, its default, or with glow (OpenGL). Follow the part that matches your app.
 
-The crate has one feature for each: `glow`, on by default, and `wgpu`. If you turn off its default features, you must name `glow` or `wgpu`.
+The crate has one feature for each, `wgpu` and `glow`. Neither is on by default, so you always name yours.
 
 ### With wgpu
 
 ```toml
 [dependencies]
 eframe = "0.38"
-egui-cleartype = { version = "0.38", default-features = false, features = ["wgpu"] }
+egui-cleartype = { version = "0.38", features = ["wgpu"] }
 ```
 
 Install the plugin when the app is created:
@@ -65,7 +65,7 @@ Add the crate, and turn on the `glow` feature of eframe:
 ```toml
 [dependencies]
 eframe = { version = "0.38", features = ["glow"] }
-egui-cleartype = "0.38"
+egui-cleartype = { version = "0.38", features = ["glow"] }
 ```
 
 Then choose the `glow` renderer and install the plugin when the app is created:
@@ -105,8 +105,8 @@ To let your users choose, `egui_cleartype::set_enabled(ctx, false)` goes back to
 Clone this repository and run the example. It has a checkbox to switch between ClearType and egui's own text:
 
 ```sh
-cargo run --example compare                                  # with glow
-cargo run --example compare --features wgpu -- wgpu          # with wgpu
+cargo run --example compare --features wgpu
+cargo run --example compare --features glow
 ```
 
 ## Requirements

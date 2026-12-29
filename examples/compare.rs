@@ -1,5 +1,5 @@
-//! The same page with ClearType and with egui's own text: `cargo run --example compare`, which draws with glow. With wgpu:
-//! `cargo run --example compare --features wgpu -- wgpu`.
+//! The same page with ClearType and with egui's own text: `cargo run --example compare --features wgpu`, or
+//! `--features glow`.
 
 use eframe::egui::{self, FontData, FontFamily, FontInsert, FontPriority, InsertFontFamily, RichText};
 
@@ -10,12 +10,7 @@ struct Compare {
 }
 
 fn main() -> eframe::Result {
-    let wgpu = std::env::args().nth(1).as_deref() == Some("wgpu");
-    if wgpu && !cfg!(feature = "wgpu") {
-        eprintln!("The `wgpu` argument needs the `wgpu` feature: cargo run --example compare --features wgpu -- wgpu");
-        std::process::exit(1);
-    }
-    let renderer = if wgpu { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
+    let renderer = if cfg!(feature = "wgpu") { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
     eframe::run_native(
         "egui-cleartype",
         eframe::NativeOptions { renderer, ..Default::default() },
@@ -43,6 +38,7 @@ fn install(cc: &eframe::CreationContext) -> String {
         Ok(()) => format!("{renderer}: ClearType is available"),
         Err(e) => format!("{renderer}: {e}"),
     };
+    #[cfg(feature = "glow")]
     if let Some(gl) = &cc.gl {
         return status("glow", egui_cleartype::install(&cc.egui_ctx, gl));
     }

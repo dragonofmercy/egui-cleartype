@@ -4,8 +4,8 @@
 //! own, with one coverage per subpixel and the settings of Windows' ClearType tuner. egui still does everything else: layout,
 //! selection, backgrounds, underlines, accessibility. No widget changes.
 //!
-//! Install the plugin for the renderer of your app, in the closure eframe creates the app with. With glow, the `glow` feature of
-//! this crate, on by default:
+//! Install the plugin for the renderer of your app, in the closure eframe creates the app with. The crate has
+//! one feature for each, and none by default. With glow, the `glow` feature:
 //!
 //! ```no_run
 //! # struct App;
@@ -27,7 +27,7 @@
 //! # }
 //! ```
 //!
-//! With wgpu, eframe's default renderer, the `wgpu` feature of this crate:
+//! With wgpu, eframe's default renderer, the `wgpu` feature:
 //!
 //! ```no_run
 //! # struct App;
@@ -56,7 +56,7 @@
 //! [`FontTweak`](egui::FontTweak).
 
 #[cfg(not(any(feature = "glow", feature = "wgpu")))]
-compile_error!("egui-cleartype needs its `glow` or its `wgpu` feature");
+compile_error!("name the renderer of your app: egui-cleartype = { version = \"...\", features = [\"wgpu\"] }, or \"glow\"");
 
 use egui::Context;
 #[cfg(feature = "glow")]
