@@ -80,7 +80,9 @@ impl Gpu {
         if !matches!(format, wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm) {
             return Err(format!("target {format:?} instead of Rgba8Unorm or Bgra8Unorm"));
         }
-        let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        // A driver that cannot compile the pipelines.
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cleartype"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -168,11 +170,13 @@ impl Gpu {
             }),
             max_atlas: device.limits().max_texture_dimension_2d.min(MAX_ATLAS),
         };
-        // Outside of a browser, the answer is ready at once.
-        match pin!(errors.pop()).poll(&mut Context::from_waker(Waker::noop())) {
-            Poll::Ready(Some(error)) => Err(error.to_string()),
-            _ => Ok(gpu),
+        // The last scope first. Outside of a browser, the answers are ready at once.
+        for error in [internal.pop(), validation.pop()] {
+            if let Poll::Ready(Some(error)) = pin!(error).poll(&mut Context::from_waker(Waker::noop())) {
+                return Err(error.to_string());
+            }
         }
+        Ok(gpu)
     }
 
     pub fn callback(self: &Arc<Self>, rect: Rect, vertices: Vec<u8>) -> PaintCallback {
@@ -320,11 +324,11 @@ mod tests {
     }
 
     /// The pixels after the last frame, painted by egui's own renderer. An error of validation panics.
-    fn draw(options: RendererOptions, background: wgpu::Color, frames: Vec<Texts>) -> Vec<[u8; 4]> {
+    fn draw(options: RendererOptions, gamma: f32, contrast: f32, background: wgpu::Color, frames: Vec<Texts>) -> Vec<[u8; 4]> {
         let (device, queue) = device();
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let uploads = Uploads::default();
-        let gpu = Arc::new(Gpu::new(&device, format, options, 1.0, 0.0, uploads.clone()).unwrap());
+        let gpu = Arc::new(Gpu::new(&device, format, options, gamma, contrast, uploads.clone()).unwrap());
         let mut renderer = Renderer::new(&device, format, options);
         let texture = |format, sample_count, usage| {
             device.create_texture(&wgpu::TextureDescriptor {
@@ -428,16 +432,36 @@ mod tests {
 
     #[test]
     fn each_subpixel_has_its_own_coverage() {
-        let pixels = draw(RendererOptions::default(), wgpu::Color::WHITE, one_glyph(Color32::BLACK, [255, 128, 0]));
+        let pixels = draw(RendererOptions::default(), 1.0, 0.0, wgpu::Color::WHITE, one_glyph(Color32::BLACK, [255, 128, 0]));
         assert_pixel(&pixels, 2, 3, [0, 127, 255, 255]);
         assert_pixel(&pixels, 3, 3, [255; 4]);
+    }
+
+    #[test]
+    fn corrects_the_gamma_and_the_contrast() {
+        let (gamma, contrast) = (1.8, 0.5);
+        let (color, coverage) = ([200, 40, 90], [200, 128, 60]);
+        let text = one_glyph(Color32::from_rgb(color[0], color[1], color[2]), coverage);
+        let pixels = draw(RendererOptions::default(), gamma, contrast, wgpu::Color::WHITE, text);
+
+        // The formula of the shader, on the CPU.
+        let [x, y, z, w] = gamma_ratios(gamma);
+        let [red, green, blue] = color.map(|c| f32::from(c) / 255.0);
+        let k = contrast * (4.0 * (0.75 - (0.30 * red + 0.59 * green + 0.11 * blue))).clamp(0.0, 1.0);
+        let on_white = |c: f32, coverage: u8| {
+            let a = f32::from(coverage) / 255.0;
+            let a = a * (k + 1.0) / (a * k + 1.0);
+            let a = a + a * (1.0 - a) * ((x * c + y) * a + (z * c + w));
+            (255.0 * (c * a + 1.0 - a)).round() as u8
+        };
+        assert_pixel(&pixels, 2, 3, [on_white(red, coverage[0]), on_white(green, coverage[1]), on_white(blue, coverage[2]), 255]);
     }
 
     #[test]
     fn translucent_text_keeps_the_alpha_of_the_window() {
         let background = wgpu::Color { a: 0.5, ..wgpu::Color::WHITE };
         let frames = one_glyph(Color32::from_rgba_premultiplied(0, 0, 0, 128), [255; 3]);
-        assert_pixel(&draw(RendererOptions::default(), background, frames), 2, 3, [127, 127, 127, 128]);
+        assert_pixel(&draw(RendererOptions::default(), 1.0, 0.0, background, frames), 2, 3, [127, 127, 127, 128]);
     }
 
     #[test]
@@ -451,7 +475,7 @@ mod tests {
         }
         quad(&mut blue, 5.0, 4.0, sprite, Color32::BLUE);
         frames.push((vec![Upload::Reset(64), upload], vec![red, blue]));
-        let pixels = draw(RendererOptions::default(), wgpu::Color::WHITE, frames);
+        let pixels = draw(RendererOptions::default(), 1.0, 0.0, wgpu::Color::WHITE, frames);
         assert_pixel(&pixels, 1, 1, [255, 0, 0, 255]);
         assert_pixel(&pixels, 5, 4, [0, 0, 255, 255]);
         assert_pixel(&pixels, 2, 3, [255; 4]);
@@ -464,7 +488,7 @@ mod tests {
             depth_stencil_format: Some(wgpu::TextureFormat::Depth24Plus),
             ..Default::default()
         };
-        let pixels = draw(options, wgpu::Color::WHITE, one_glyph(Color32::BLACK, [255, 128, 0]));
+        let pixels = draw(options, 1.0, 0.0, wgpu::Color::WHITE, one_glyph(Color32::BLACK, [255, 128, 0]));
         assert_pixel(&pixels, 2, 3, [0, 127, 255, 255]);
     }
 
