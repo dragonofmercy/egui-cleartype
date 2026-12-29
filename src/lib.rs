@@ -4,9 +4,15 @@
 //! own, with one coverage per subpixel and the settings of Windows' ClearType tuner. egui still does everything else: layout,
 //! selection, backgrounds, underlines, accessibility. No widget changes.
 //!
+//! Install the plugin for the renderer of your app, in the closure eframe creates the app with. With glow, the `glow` feature of
+//! this crate, on by default:
+//!
 //! ```no_run
 //! # struct App;
 //! # impl eframe::App for App { fn ui(&mut self, _: &mut egui::Ui, _: &mut eframe::Frame) {} }
+//! # #[cfg(not(feature = "glow"))]
+//! # fn main() {}
+//! # #[cfg(feature = "glow")]
 //! # fn main() -> eframe::Result {
 //! // eframe uses wgpu by default, and `cc.gl` is then `None`.
 //! let options = eframe::NativeOptions { renderer: eframe::Renderer::Glow, ..Default::default() };
@@ -21,7 +27,29 @@
 //! # }
 //! ```
 //!
-//! It needs the `glow` feature and renderer of eframe, and OpenGL 3.3. Everywhere else, `install` returns an [`Error`] and egui's own text stays.
+//! With wgpu, eframe's default renderer, the `wgpu` feature of this crate:
+//!
+//! ```no_run
+//! # struct App;
+//! # impl eframe::App for App { fn ui(&mut self, _: &mut egui::Ui, _: &mut eframe::Frame) {} }
+//! # #[cfg(not(feature = "wgpu"))]
+//! # fn main() {}
+//! # #[cfg(feature = "wgpu")]
+//! # fn main() -> eframe::Result {
+//! eframe::run_native("app", eframe::NativeOptions::default(), Box::new(|cc| {
+//!     // The options of egui's renderer: see `install_wgpu` if the app sets multisampling or a depth buffer.
+//!     if let Some(state) = &cc.wgpu_render_state
+//!         && let Err(e) = egui_cleartype::install_wgpu(&cc.egui_ctx, state, Default::default())
+//!     {
+//!         eprintln!("egui's own text: {e}");
+//!     }
+//!     Ok(Box::new(App))
+//! }))
+//! # }
+//! ```
+//!
+//! `glow` needs OpenGL 3.3, and `wgpu` a target that is not sRGB. Where ClearType is not available, installing returns an [`Error`]
+//! and egui's own text stays.
 //!
 //! A text the plugin cannot draw alike stays with egui as a whole: emoji, italics, rotated text, combining marks, scripts whose
 //! letters change shape (Arabic, Devanagari...), variable font coordinates, fonts with a scale or an offset in their

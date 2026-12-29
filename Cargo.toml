@@ -15,6 +15,10 @@ default = ["glow"]
 glow = ["dep:egui_glow"]
 wgpu = ["dep:egui-wgpu"]
 
+[[example]]
+name = "compare"
+required-features = ["glow"]
+
 [dependencies]
 egui = { version = "0.38", default-features = false }
 egui_glow = { version = "0.38", default-features = false, optional = true }

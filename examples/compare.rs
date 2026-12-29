@@ -1,4 +1,5 @@
-//! The same page with ClearType and with egui's own text: `cargo run --example compare`.
+//! The same page with ClearType and with egui's own text: `cargo run --example compare`, which draws with glow. With wgpu:
+//! `cargo run --example compare --features wgpu -- wgpu`.
 
 use eframe::egui::{self, FontData, FontFamily, FontInsert, FontPriority, InsertFontFamily, RichText};
 
@@ -9,9 +10,15 @@ struct Compare {
 }
 
 fn main() -> eframe::Result {
+    let wgpu = std::env::args().nth(1).as_deref() == Some("wgpu");
+    if wgpu && !cfg!(feature = "wgpu") {
+        eprintln!("The `wgpu` argument needs the `wgpu` feature: cargo run --example compare --features wgpu -- wgpu");
+        std::process::exit(1);
+    }
+    let renderer = if wgpu { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
     eframe::run_native(
         "egui-cleartype",
-        eframe::NativeOptions::default(),
+        eframe::NativeOptions { renderer, ..Default::default() },
         Box::new(|cc| {
             // The font of Windows, where there is one.
             if let Ok(segoe) = std::fs::read("C:/Windows/Fonts/segoeui.ttf") {
@@ -21,17 +28,30 @@ fn main() -> eframe::Result {
                 };
                 cc.egui_ctx.add_font(FontInsert::new("segoe", FontData::from_owned(segoe), vec![first]));
             }
-            let status = match &cc.gl {
-                Some(gl) => egui_cleartype::install(&cc.egui_ctx, gl).map_or_else(|e| e.to_string(), |()| "ClearType is available".into()),
-                None => "No OpenGL".into(),
-            };
             Ok(Box::new(Compare {
-                status,
+                status: install(cc),
                 cleartype: true,
                 text: "Type here, select, scroll...\n".repeat(30),
             }))
         }),
     )
+}
+
+/// Installs the plugin for the renderer eframe runs. Returns the status line.
+fn install(cc: &eframe::CreationContext) -> String {
+    let status = |renderer: &str, result: Result<(), egui_cleartype::Error>| match result {
+        Ok(()) => format!("{renderer}: ClearType is available"),
+        Err(e) => format!("{renderer}: {e}"),
+    };
+    if let Some(gl) = &cc.gl {
+        return status("glow", egui_cleartype::install(&cc.egui_ctx, gl));
+    }
+    #[cfg(feature = "wgpu")]
+    if let Some(state) = &cc.wgpu_render_state {
+        // The default options match the default `NativeOptions`.
+        return status("wgpu", egui_cleartype::install_wgpu(&cc.egui_ctx, state, Default::default()));
+    }
+    "No renderer".into()
 }
 
 impl eframe::App for Compare {

@@ -14,7 +14,7 @@ The crate is maintained by one person in their spare time, so there is no guaran
 
 ## Scope
 
-The crate calls DirectWrite and OpenGL through `unsafe` code. These are examples of problems to report privately:
+The crate calls DirectWrite and OpenGL through `unsafe` code, and draws with wgpu in apps that use it. These are examples of problems to report privately:
 
 - a text or a font that makes the crate read or write memory out of bounds
 - undefined behavior that an app can cause with the safe functions of the crate

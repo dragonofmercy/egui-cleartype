@@ -30,11 +30,11 @@ jobs:
           minor=${latest%.*}
           new=true
           if grep -q "^egui = { version = \"$minor\"" Cargo.toml; then new=false; fi
-          sed -i -E "s/^(egui|egui_glow|eframe) = \{ version = \"[^\"]+\"/\1 = { version = \"$minor\"/" Cargo.toml
+          sed -i -E "s/^(egui|egui_glow|egui-wgpu|eframe) = \{ version = \"[^\"]+\"/\1 = { version = \"$minor\"/" Cargo.toml
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
           echo "new=$new" >> "$GITHUB_OUTPUT"
       - run: cargo update
-      - run: cargo test
+      - run: cargo test --all-features
 
   report:
     needs: test
