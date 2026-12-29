@@ -1,6 +1,6 @@
 [package]
 name = "egui-cleartype"
-version = "0.38.0"
+version = "0.38.1"
 edition = "2024"
 rust-version = "1.95"
 description = "ClearType text for egui on Windows: a plugin that draws egui's glyphs with DirectWrite"
