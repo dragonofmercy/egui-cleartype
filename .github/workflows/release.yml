@@ -27,6 +27,7 @@ jobs:
             exit 1
           fi
       - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - run: cargo clippy --lib --no-default-features --features wgpu --locked -- -D warnings
       - run: cargo test --all-features --locked

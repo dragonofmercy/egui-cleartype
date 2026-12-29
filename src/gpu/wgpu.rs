@@ -440,7 +440,7 @@ mod tests {
     #[test]
     fn corrects_the_gamma_and_the_contrast() {
         let (gamma, contrast) = (1.8, 0.5);
-        let (color, coverage) = ([200, 40, 90], [200, 128, 60]);
+        let (color, coverage) = ([200, 150, 90], [200, 128, 60]);
         let text = one_glyph(Color32::from_rgb(color[0], color[1], color[2]), coverage);
         let pixels = draw(RendererOptions::default(), gamma, contrast, wgpu::Color::WHITE, text);
 

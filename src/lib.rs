@@ -48,7 +48,7 @@
 //! # }
 //! ```
 //!
-//! `glow` needs OpenGL 3.3, and `wgpu` a target that is not sRGB. Where ClearType is not available, installing returns an [`Error`]
+//! `glow` needs OpenGL 3.3, and `wgpu` an `Rgba8Unorm` or `Bgra8Unorm` target. Where ClearType is not available, installing returns an [`Error`]
 //! and egui's own text stays.
 //!
 //! A text the plugin cannot draw alike stays with egui as a whole: emoji, italics, rotated text, combining marks, scripts whose
@@ -124,7 +124,7 @@ pub fn install(ctx: &Context, gl: &glow::Context) -> Result<(), Error> {
 /// Call it once per context, with the `wgpu_render_state` of the closure eframe creates the app with. The fonts can be set before
 /// or after. The settings of Windows are read here only.
 ///
-/// `options` must be those of egui's renderer, or wgpu reports a validation error on the first text.
+/// `options` must be those of egui's renderer. When they differ, this still succeeds, but wgpu panics on the first text.
 /// [`RendererOptions::default()`](egui_wgpu::RendererOptions) is right unless the app sets `multisampling`, `depth_buffer` or
 /// `stencil_buffer` in its `NativeOptions`.
 ///

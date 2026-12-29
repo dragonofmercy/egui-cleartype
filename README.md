@@ -48,7 +48,7 @@ fn main() -> eframe::Result {
 }
 ```
 
-The last argument of `install_wgpu` is the `RendererOptions` of egui's renderer. The default is right unless you set `multisampling`, `depth_buffer` or `stencil_buffer` in `NativeOptions`. If you do, pass the same values, or wgpu reports a validation error on the first text:
+The last argument of `install_wgpu` is the `RendererOptions` of egui's renderer. The default is right unless you set `multisampling`, `depth_buffer` or `stencil_buffer` in `NativeOptions`. If you do, pass the same values. When they differ, `install_wgpu` still succeeds, but wgpu panics on the first text:
 
 ```rust,ignore
 let options = eframe::egui_wgpu::RendererOptions {
@@ -131,7 +131,7 @@ Some text is still drawn by egui. When a label contains one of these, the whole 
 
 Programming ligatures that keep one glyph per letter are drawn as plain letters. The window also has to be opaque behind the text.
 
-With `wgpu`, egui must draw to an `Rgba8Unorm` or `Bgra8Unorm` target: `install_wgpu` refuses an sRGB one.
+With `wgpu`, egui must draw to an `Rgba8Unorm` or `Bgra8Unorm` target: `install_wgpu` refuses any other, such as an sRGB one.
 
 ## License
 
